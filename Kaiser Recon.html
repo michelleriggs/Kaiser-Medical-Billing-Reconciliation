@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Kaiser UKG Reconciler</title>
+<script src="https://unpkg.com/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script>
+  if (typeof XLSX === 'undefined') {
+    document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"><\/script>');
+  }
+</script>
+<script>
+  if (typeof XLSX === 'undefined') {
+    document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>');
+  }
+</script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    margin: 0; padding: 0; background: #f3f4f6; color: #111827;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { text-align: center; margin-bottom: 28px; }
+  h1 { margin: 0 0 6px; font-size: 28px; color: #1f4e78; }
+  .sub { color: #6b7280; font-size: 14px; }
+  .card { background: white; border-radius: 12px; padding: 24px; margin-bottom: 20px;
+          box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .drop {
+    border: 2px dashed #94a3b8; border-radius: 12px; padding: 48px 24px; text-align: center;
+    cursor: pointer; transition: all 0.15s; background: #f8fafc;
+  }
+  .drop:hover, .drop.over { border-color: #1f4e78; background: #eff6ff; }
+  .drop p { margin: 8px 0; color: #475569; }
+  .drop .big { font-size: 18px; font-weight: 600; color: #1f4e78; }
+  .file-info { display: none; padding: 12px 16px; background: #ecfdf5; border-radius: 8px;
+               border: 1px solid #a7f3d0; margin-top: 12px; color: #065f46; font-size: 14px; }
+  .file-info.show { display: block; }
+  .actions { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
+  button {
+    padding: 12px 24px; font-size: 14px; font-weight: 600; border-radius: 8px;
+    border: none; cursor: pointer; transition: all 0.15s;
+  }
+  .btn-primary { background: #1f4e78; color: white; }
+  .btn-primary:hover:not(:disabled) { background: #163d5e; }
+  .btn-secondary { background: #10b981; color: white; }
+  .btn-secondary:hover:not(:disabled) { background: #0d9466; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+           gap: 12px; margin: 16px 0; }
+  .stat { padding: 16px; border-radius: 10px; text-align: center; }
+  .stat .label { font-size: 12px; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; }
+  .stat .value { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .stat-match { background: #ecfdf5; } .stat-match .value { color: #065f46; }
+  .stat-var { background: #fef2f2; } .stat-var .value { color: #991b1b; }
+  .stat-missing { background: #fffbeb; } .stat-missing .value { color: #92400e; }
+  .stat-total { background: #eff6ff; } .stat-total .value { color: #1f4e78; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+  th { background: #1f4e78; color: white; padding: 10px 8px; text-align: left; font-weight: 600; }
+  td { padding: 8px; border-bottom: 1px solid #e5e7eb; }
+  tr.match td { background: #f0fdf4; }
+  tr.variance td { background: #fef2f2; }
+  tr.notfound td { background: #fffbeb; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .status-badge { padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .b-match { background: #d1fae5; color: #065f46; }
+  .b-var { background: #fee2e2; color: #991b1b; }
+  .b-missing { background: #fef3c7; color: #92400e; }
+  .hidden { display: none; }
+  .error { padding: 12px 16px; background: #fef2f2; border: 1px solid #fecaca;
+           border-radius: 8px; color: #991b1b; margin-top: 12px; font-size: 14px; }
+  h2 { font-size: 18px; color: #1f4e78; margin: 0 0 12px; }
+  .help { background: #f8fafc; border-left: 4px solid #1f4e78; padding: 12px 16px;
+          border-radius: 0 8px 8px 0; font-size: 13px; color: #475569; margin-bottom: 16px; }
+  .version { position: fixed; bottom: 8px; right: 12px; font-size: 11px; color: #9ca3af; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Kaiser UKG Reconciler</h1>
+    <p class="sub">Monthly reconciliation of Kaiser billing against UKG benefit census</p>
+  </header>
+
+  <div class="card">
+    <div class="help">
+      Upload your Kaiser monthly workbook (must contain <b>Kaiser</b> and <b>UKG</b> tabs).
+      The tool matches employees by name, flags coverage variances, and generates a <b>Recon</b> tab
+      you can download as Excel.
+    </div>
+    <div id="drop" class="drop">
+      <p class="big">Drop your Kaiser workbook here</p>
+      <p>or click to browse &middot; .xlsx files only</p>
+      <input id="file" type="file" accept=".xlsx" style="display:none">
+    </div>
+    <div id="fileInfo" class="file-info"></div>
+    <div id="err" class="hidden"></div>
+    <div class="actions">
+      <button id="runBtn" class="btn-primary" disabled>Run Reconciliation</button>
+      <button id="dlBtn" class="btn-secondary" disabled>Download Excel</button>
+    </div>
+  </div>
+
+  <div id="results" class="hidden">
+    <div class="card">
+      <h2>Summary</h2>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div class="card">
+      <h2>Issues to Review</h2>
+      <div id="issuesWrap"></div>
+    </div>
+  </div>
+</div>
+<div class="version">v2026-05-21</div>
+
+<script>
+const drop = document.getElementById('drop');
+const fileInput = document.getElementById('file');
+const fileInfo = document.getElementById('fileInfo');
+const runBtn = document.getElementById('runBtn');
+const dlBtn = document.getElementById('dlBtn');
+const errBox = document.getElementById('err');
+const resultsBox = document.getElementById('results');
+const statsBox = document.getElementById('stats');
+const issuesWrap = document.getElementById('issuesWrap');
+
+let workbook = null;
+let originalFileName = '';
+let reconBlob = null;
+
+drop.addEventListener('click', () => fileInput.click());
+drop.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); drop.classList.add('over'); });
+drop.addEventListener('dragenter', e => { e.preventDefault(); e.stopPropagation(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); });
+drop.addEventListener('drop', e => {
+  e.preventDefault();
+  e.stopPropagation();
+  drop.classList.remove('over');
+  if (e.dataTransfer.files && e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+// Prevent the browser from navigating away if drop misses the zone
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+fileInput.addEventListener('change', e => {
+  if (e.target.files && e.target.files.length) handleFile(e.target.files[0]);
+});
+
+function showError(msg) { errBox.textContent = msg; errBox.className = 'error'; }
+function clearError() { errBox.className = 'hidden'; errBox.textContent = ''; }
+
+function handleFile(file) {
+  clearError();
+  if (!file.name.toLowerCase().endsWith('.xlsx')) {
+    showError('Please upload an .xlsx file. Got: ' + file.name);
+    return;
+  }
+  originalFileName = file.name;
+  const reader = new FileReader();
+  reader.onerror = () => showError('Could not read the file. Try again.');
+  reader.onload = e => {
+    try {
+      workbook = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellStyles: true });
+      const sheets = workbook.SheetNames;
+      const hasK = sheets.some(s => s.toLowerCase() === 'kaiser');
+      const hasU = sheets.some(s => s.toLowerCase() === 'ukg');
+      if (!hasK || !hasU) {
+        showError('Workbook must contain both a "Kaiser" tab and a "UKG" tab. Found: ' + sheets.join(', '));
+        return;
+      }
+      fileInfo.textContent = 'Loaded: ' + file.name + ' (' + sheets.length + ' sheets)';
+      fileInfo.classList.add('show');
+      runBtn.disabled = false;
+      dlBtn.disabled = true;
+      resultsBox.classList.add('hidden');
+    } catch (err) {
+      showError('Could not read workbook: ' + err.message);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function sheetByName(wb, name) {
+  return wb.Sheets[wb.SheetNames.find(s => s.toLowerCase() === name.toLowerCase())];
+}
+function cellVal(ws, r, c) {
+  const addr = XLSX.utils.encode_cell({ r: r, c: c });
+  const cell = ws[addr];
+  if (!cell) return null;
+  return cell.v !== undefined ? cell.v : null;
+}
+function normName(s) { return String(s || '').trim().toUpperCase(); }
+function titleCase(s) {
+  return String(s || '').toLowerCase().replace(/(^|\s|-|\.|,)\w/g, c => c.toUpperCase());
+}
+
+const PLAN_BY_AMT = {
+  542.5: 'Employee Only',
+  1085: 'Employee + Spouse/Child (2)',
+  1627.5: 'Employee + Family/Children (+2)'
+};
+
+function parseKaiser(ws) {
+  const range = XLSX.utils.decode_range(ws['!ref']);
+  let headerRow = -1, lastCol = -1, firstCol = -1, mbrCol = -1, duesCol = -1;
+  // Scan all cells in first 40 rows for "ACCOUNT NAME" regardless of column
+  outer:
+  for (let r = range.s.r; r <= Math.min(range.s.r + 40, range.e.r); r++) {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const v = cellVal(ws, r, c);
+      if (v && String(v).trim().toUpperCase() === 'ACCOUNT NAME') {
+        headerRow = r;
+        for (let cc = range.s.c; cc <= range.e.c; cc++) {
+          const h = String(cellVal(ws, r, cc) || '').trim().toUpperCase();
+          if (h === 'LAST NAME') lastCol = cc;
+          else if (h === 'FIRST NAME') firstCol = cc;
+          else if (h === 'MBR CNT') mbrCol = cc;
+          else if (h === 'TOTAL DUES') duesCol = cc;
+        }
+        break outer;
+      }
+    }
+  }
+  if (headerRow < 0) throw new Error('Could not find Kaiser header row (no "ACCOUNT NAME" cell in first 40 rows)');
+  if (lastCol < 0 || firstCol < 0 || duesCol < 0) {
+    throw new Error('Kaiser tab is missing required columns (need Last Name, First Name, Total Dues)');
+  }
+  const emps = {};
+  for (let r = headerRow + 1; r <= range.e.r; r++) {
+    const last = cellVal(ws, r, lastCol);
+    const first = cellVal(ws, r, firstCol);
+    const dues = cellVal(ws, r, duesCol);
+    if (!last || !first) continue;
+    if (typeof dues === 'string' && dues.toUpperCase().includes('SUBTOTAL')) continue;
+    if (typeof dues !== 'number') continue;
+    const key = normName(first) + '|' + normName(last);
+    const tier = PLAN_BY_AMT[dues] || ('Unknown ($' + dues + ')');
+    emps[key] = {
+      first: titleCase(first), last: titleCase(last),
+      dues: dues, tier: tier,
+      mbr: mbrCol >= 0 ? cellVal(ws, r, mbrCol) : null
+    };
+  }
+  return emps;
+}
+
+function parseUkg(ws) {
+  const range = XLSX.utils.decode_range(ws['!ref']);
+  let headerRow = -1, firstCol = -1, lastCol = -1, planCol = -1, amtCol = -1;
+  for (let r = range.s.r; r <= Math.min(range.s.r + 30, range.e.r); r++) {
+    let ff = -1, fl = -1, fp = -1;
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const v = String(cellVal(ws, r, c) || '').trim().toLowerCase();
+      if (v === 'first name') ff = c;
+      else if (v === 'last name') fl = c;
+      else if (v.includes('kaiser') && v.includes('hmo')) fp = c;
+    }
+    if (ff >= 0 && fl >= 0) {
+      headerRow = r; firstCol = ff; lastCol = fl; planCol = fp;
+      break;
+    }
+  }
+  if (headerRow < 0) throw new Error('Could not find UKG header row (no "First Name"/"Last Name" cells)');
+  if (planCol < 0) {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const v = String(cellVal(ws, headerRow + 1, c) || '');
+      if (v.indexOf('Employee') >= 0) { planCol = c; break; }
+    }
+  }
+  if (planCol < 0) throw new Error('Could not find UKG plan/coverage column');
+  amtCol = planCol + 1;
+
+  const emps = {};
+  for (let r = headerRow + 1; r <= range.e.r; r++) {
+    const fn = cellVal(ws, r, firstCol);
+    const ln = cellVal(ws, r, lastCol);
+    if (!fn || !ln) continue;
+    const key = normName(fn) + '|' + normName(ln);
+    if (emps[key]) continue;
+    let amt = cellVal(ws, r, amtCol);
+    if (typeof amt !== 'number') amt = parseFloat(amt) || 0;
+    emps[key] = {
+      first: String(fn).trim(), last: String(ln).trim(),
+      plan: cellVal(ws, r, planCol) || '', amt: amt
+    };
+  }
+  return emps;
+}
+
+function thinBorder(c) {
+  return {
+    top: { style: 'thin', color: { rgb: c } },
+    bottom: { style: 'thin', color: { rgb: c } },
+    left: { style: 'thin', color: { rgb: c } },
+    right: { style: 'thin', color: { rgb: c } }
+  };
+}
+
+function buildReconSheet(kaiser, ukg) {
+  const keys = new Set([...Object.keys(kaiser), ...Object.keys(ukg)]);
+  const rows = [];
+  for (const k of keys) {
+    const ki = kaiser[k]; const ui = ukg[k];
+    let status;
+    if (ki && ui) status = (Math.abs(ki.dues - ui.amt) < 0.01 && ki.tier === ui.plan) ? 'Match' : 'Variance';
+    else if (ki) status = 'In Kaiser, Not in UKG';
+    else status = 'In UKG, Not in Kaiser';
+    rows.push({
+      last: ki ? ki.last : ui.last, first: ki ? ki.first : ui.first,
+      ktier: ki ? ki.tier : '', kdues: ki ? ki.dues : null,
+      uplan: ui ? ui.plan : '', uamt: ui ? ui.amt : null,
+      status: status
+    });
+  }
+  rows.sort((a, b) => (a.last + a.first).localeCompare(b.last + b.first));
+
+  const ws = {};
+  const moneyFmt = '$#,##0.00;[Red]($#,##0.00);-';
+  const styles = {
+    title: { font: { name: 'Arial', bold: true, sz: 14, color: { rgb: '1F4E78' } } },
+    sub: { font: { name: 'Arial', italic: true, sz: 10, color: { rgb: '595959' } } },
+    header: {
+      font: { name: 'Arial', bold: true, sz: 11, color: { rgb: 'FFFFFF' } },
+      fill: { patternType: 'solid', fgColor: { rgb: '1F4E78' } },
+      alignment: { horizontal: 'center', vertical: 'center' },
+      border: thinBorder('BFBFBF')
+    },
+    summaryHeader: {
+      font: { name: 'Arial', bold: true, sz: 12, color: { rgb: 'FFFFFF' } },
+      fill: { patternType: 'solid', fgColor: { rgb: '1F4E78' } },
+      alignment: { horizontal: 'center' }
+    },
+    summaryLabel: { font: { name: 'Arial', bold: true, sz: 10 }, border: thinBorder('BFBFBF') },
+    summaryValue: { font: { name: 'Arial', sz: 10 }, border: thinBorder('BFBFBF') },
+    matchCell: {
+      font: { name: 'Arial', sz: 10 },
+      fill: { patternType: 'solid', fgColor: { rgb: 'E2EFDA' } },
+      border: thinBorder('BFBFBF')
+    },
+    varCell: {
+      font: { name: 'Arial', sz: 10 },
+      fill: { patternType: 'solid', fgColor: { rgb: 'F8CBAD' } },
+      border: thinBorder('BFBFBF')
+    },
+    nfCell: {
+      font: { name: 'Arial', sz: 10 },
+      fill: { patternType: 'solid', fgColor: { rgb: 'FFE699' } },
+      border: thinBorder('BFBFBF')
+    },
+    totalCell: {
+      font: { name: 'Arial', bold: true, sz: 11 },
+      fill: { patternType: 'solid', fgColor: { rgb: 'BDD7EE' } },
+      border: thinBorder('1F4E78')
+    }
+  };
+
+  function put(addr, val, style, fmt) {
+    const cell = { v: val };
+    if (typeof val === 'number') cell.t = 'n';
+    else if (typeof val === 'string') cell.t = 's';
+    if (fmt) cell.z = fmt;
+    if (style) cell.s = style;
+    ws[addr] = cell;
+  }
+  function putEmpty(addr, style) {
+    const cell = { t: 'z' };
+    if (style) cell.s = style;
+    ws[addr] = cell;
+  }
+  function putFormula(addr, f, style, fmt) {
+    const cell = { f: f, t: 'n' };
+    if (fmt) cell.z = fmt;
+    if (style) cell.s = style;
+    ws[addr] = cell;
+  }
+
+  put('A1', 'Kaiser vs UKG Reconciliation', styles.title);
+  put('A2', 'Reconciliation generated by Kaiser Recon tool', styles.sub);
+
+  const headers = ['Last Name', 'First Name', 'Kaiser Tier', 'Kaiser Dues', 'UKG Plan', 'UKG Amount', 'Variance', 'Status'];
+  headers.forEach((h, i) => put(XLSX.utils.encode_cell({ r: 3, c: i }), h, styles.header));
+
+  let r = 4;
+  rows.forEach(item => {
+    let style;
+    if (item.status === 'Match') style = styles.matchCell;
+    else if (item.status === 'Variance') style = styles.varCell;
+    else style = styles.nfCell;
+    put(XLSX.utils.encode_cell({ r: r, c: 0 }), item.last, style);
+    put(XLSX.utils.encode_cell({ r: r, c: 1 }), item.first, style);
+    put(XLSX.utils.encode_cell({ r: r, c: 2 }), item.ktier, style);
+    if (item.kdues != null) put(XLSX.utils.encode_cell({ r: r, c: 3 }), item.kdues, style, moneyFmt);
+    else putEmpty(XLSX.utils.encode_cell({ r: r, c: 3 }), style);
+    put(XLSX.utils.encode_cell({ r: r, c: 4 }), item.uplan, style);
+    if (item.uamt != null) put(XLSX.utils.encode_cell({ r: r, c: 5 }), item.uamt, style, moneyFmt);
+    else putEmpty(XLSX.utils.encode_cell({ r: r, c: 5 }), style);
+    const xlR = r + 1;
+    putFormula(XLSX.utils.encode_cell({ r: r, c: 6 }),
+      'N(D' + xlR + ')-N(F' + xlR + ')', style, moneyFmt);
+    put(XLSX.utils.encode_cell({ r: r, c: 7 }), item.status, style);
+    r++;
+  });
+
+  const totalRowZ = r;
+  const totalRowX = r + 1;
+  put(XLSX.utils.encode_cell({ r: totalRowZ, c: 0 }), 'TOTAL', styles.totalCell);
+  for (let cc = 1; cc < 8; cc++) {
+    if ([3, 5, 6].indexOf(cc) < 0)
+      put(XLSX.utils.encode_cell({ r: totalRowZ, c: cc }), '', styles.totalCell);
+  }
+  putFormula(XLSX.utils.encode_cell({ r: totalRowZ, c: 3 }), 'SUM(D5:D' + (totalRowX - 1) + ')', styles.totalCell, moneyFmt);
+  putFormula(XLSX.utils.encode_cell({ r: totalRowZ, c: 5 }), 'SUM(F5:F' + (totalRowX - 1) + ')', styles.totalCell, moneyFmt);
+  putFormula(XLSX.utils.encode_cell({ r: totalRowZ, c: 6 }), 'SUM(G5:G' + (totalRowX - 1) + ')', styles.totalCell, moneyFmt);
+  put(XLSX.utils.encode_cell({ r: totalRowZ, c: 7 }), '', styles.totalCell);
+
+  put(XLSX.utils.encode_cell({ r: 3, c: 9 }), 'Summary', styles.summaryHeader);
+  put(XLSX.utils.encode_cell({ r: 3, c: 10 }), '', styles.summaryHeader);
+
+  const matches = rows.filter(x => x.status === 'Match').length;
+  const variances = rows.filter(x => x.status === 'Variance').length;
+  const knu = rows.filter(x => x.status === 'In Kaiser, Not in UKG').length;
+  const unk = rows.filter(x => x.status === 'In UKG, Not in Kaiser').length;
+  const items = [
+    ['Total Employees', rows.length], ['Matches', matches], ['Variances', variances],
+    ['In Kaiser, Not in UKG', knu], ['In UKG, Not in Kaiser', unk]
+  ];
+  items.forEach((it, i) => {
+    put(XLSX.utils.encode_cell({ r: 4 + i, c: 9 }), it[0], styles.summaryLabel);
+    put(XLSX.utils.encode_cell({ r: 4 + i, c: 10 }), it[1], styles.summaryValue);
+  });
+  const sumStart = 4 + items.length;
+  put(XLSX.utils.encode_cell({ r: sumStart, c: 9 }), 'Kaiser Total', styles.summaryLabel);
+  putFormula(XLSX.utils.encode_cell({ r: sumStart, c: 10 }), 'D' + totalRowX, styles.summaryValue, moneyFmt);
+  put(XLSX.utils.encode_cell({ r: sumStart + 1, c: 9 }), 'UKG Total', styles.summaryLabel);
+  putFormula(XLSX.utils.encode_cell({ r: sumStart + 1, c: 10 }), 'F' + totalRowX, styles.summaryValue, moneyFmt);
+  put(XLSX.utils.encode_cell({ r: sumStart + 2, c: 9 }), 'Net Variance', styles.summaryLabel);
+  putFormula(XLSX.utils.encode_cell({ r: sumStart + 2, c: 10 }), 'G' + totalRowX, styles.summaryValue, moneyFmt);
+
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: totalRowZ, c: 10 } });
+  ws['!cols'] = [
+    { wch: 22 }, { wch: 18 }, { wch: 33 }, { wch: 14 },
+    { wch: 33 }, { wch: 14 }, { wch: 14 }, { wch: 26 },
+    { wch: 2 }, { wch: 25 }, { wch: 14 }
+  ];
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 7 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 7 } },
+    { s: { r: 3, c: 9 }, e: { r: 3, c: 10 } }
+  ];
+  ws['!freeze'] = { xSplit: 0, ySplit: 4 };
+
+  return { ws: ws, rows: rows, matches: matches, variances: variances, knu: knu, unk: unk };
+}
+
+runBtn.onclick = () => {
+  clearError();
+  try {
+    if (typeof XLSX === 'undefined') {
+      showError('Excel library failed to load. Check your internet connection and refresh.');
+      return;
+    }
+    const kaiserWs = sheetByName(workbook, 'Kaiser');
+    const ukgWs = sheetByName(workbook, 'UKG');
+    const kaiser = parseKaiser(kaiserWs);
+    const ukg = parseUkg(ukgWs);
+    const result = buildReconSheet(kaiser, ukg);
+
+    const reconName = 'Recon';
+    if (workbook.SheetNames.indexOf(reconName) >= 0) {
+      delete workbook.Sheets[reconName];
+      workbook.SheetNames = workbook.SheetNames.filter(n => n !== reconName);
+    }
+    workbook.Sheets[reconName] = result.ws;
+    const audIdx = workbook.SheetNames.findIndex(n => n.toLowerCase() === 'audit');
+    if (audIdx >= 0) workbook.SheetNames.splice(audIdx + 1, 0, reconName);
+    else workbook.SheetNames.push(reconName);
+
+    renderResults(result, kaiser, ukg);
+
+    const out = XLSX.write(workbook, { bookType: 'xlsx', type: 'array', cellStyles: true });
+    reconBlob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    dlBtn.disabled = false;
+  } catch (err) {
+    showError('Reconciliation failed: ' + err.message);
+    console.error(err);
+  }
+};
+
+function fmtMoney(n) {
+  if (n == null || n === '') return '';
+  const neg = n < 0;
+  const s = '$' + Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return neg ? '(' + s + ')' : s;
+}
+
+function renderResults(result, kaiser, ukg) {
+  const kTotal = Object.values(kaiser).reduce((s, e) => s + e.dues, 0);
+  const uTotal = Object.values(ukg).reduce((s, e) => s + (e.amt || 0), 0);
+  const net = kTotal - uTotal;
+
+  statsBox.innerHTML =
+    '<div class="stat stat-total"><div class="label">Total Employees</div><div class="value">' + result.rows.length + '</div></div>' +
+    '<div class="stat stat-match"><div class="label">Matches</div><div class="value">' + result.matches + '</div></div>' +
+    '<div class="stat stat-var"><div class="label">Variances</div><div class="value">' + result.variances + '</div></div>' +
+    '<div class="stat stat-missing"><div class="label">Kaiser Only</div><div class="value">' + result.knu + '</div></div>' +
+    '<div class="stat stat-missing"><div class="label">UKG Only</div><div class="value">' + result.unk + '</div></div>' +
+    '<div class="stat stat-total"><div class="label">Kaiser Total</div><div class="value">' + fmtMoney(kTotal) + '</div></div>' +
+    '<div class="stat stat-total"><div class="label">UKG Total</div><div class="value">' + fmtMoney(uTotal) + '</div></div>' +
+    '<div class="stat ' + (Math.abs(net) < 0.01 ? 'stat-match' : 'stat-var') + '"><div class="label">Net Variance</div><div class="value">' + fmtMoney(net) + '</div></div>';
+
+  const issues = result.rows.filter(x => x.status !== 'Match');
+  if (issues.length === 0) {
+    issuesWrap.innerHTML = '<p style="color:#065f46; padding:12px;">No issues found &mdash; Kaiser and UKG reconcile perfectly.</p>';
+  } else {
+    let html = '<table><thead><tr>' +
+      '<th>Status</th><th>Last Name</th><th>First Name</th>' +
+      '<th>Kaiser Tier</th><th class="num">Kaiser $</th>' +
+      '<th>UKG Plan</th><th class="num">UKG $</th>' +
+      '<th class="num">Variance</th></tr></thead><tbody>';
+    issues.forEach(x => {
+      const cls = x.status === 'Variance' ? 'variance' : 'notfound';
+      const badge = x.status === 'Variance' ? 'b-var' : 'b-missing';
+      const v = (x.kdues || 0) - (x.uamt || 0);
+      html += '<tr class="' + cls + '">' +
+        '<td><span class="status-badge ' + badge + '">' + x.status + '</span></td>' +
+        '<td>' + x.last + '</td><td>' + x.first + '</td>' +
+        '<td>' + (x.ktier || '&mdash;') + '</td><td class="num">' + fmtMoney(x.kdues) + '</td>' +
+        '<td>' + (x.uplan || '&mdash;') + '</td><td class="num">' + fmtMoney(x.uamt) + '</td>' +
+        '<td class="num">' + fmtMoney(v) + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    issuesWrap.innerHTML = html;
+  }
+  resultsBox.classList.remove('hidden');
+}
+
+dlBtn.onclick = () => {
+  if (!reconBlob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(reconBlob);
+  const base = originalFileName.replace(/\.xlsx$/i, '');
+  a.download = base + ' - Reconciled.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+};
+</script>
+</body>
+</html>
